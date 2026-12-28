@@ -3,9 +3,19 @@
 An original block-placing game for the ESP32-S31-Korvo-1 (V1.1) with its 4.3" 800x480 LCD subboard.
 Pieces are two to nine blocks. Place three at a time on a 10x10 reef. Full rows and columns clear. The game ends when no piece fits.
 
-![Mid-game: glowing sea shapes on a dark 10 by 10 board, with the score and three waiting pieces on the right](docs/screenshot.png)
+![Mid-game: glowing sea shapes on a dark 10 by 10 board, with the score and three waiting pieces on the right](https://raw.githubusercontent.com/tyeth/glow-reef/main/docs/screenshot.png)
 
-## Flash the ready-made image
+## Install from your browser
+
+[![Try it with ESP Launchpad](https://espressif.github.io/esp-launchpad/assets/try_with_launchpad.png)](https://espressif.github.io/esp-launchpad/minimal-launchpad/?flashConfigURL=https://raw.githubusercontent.com/tyeth/glow-reef/main/launchpad.toml)
+
+1. Plug a USB cable into the board's USB-to-UART port.
+2. Open the link above in desktop Chrome or Edge.
+3. Connect, choose the board's serial port, and wait for flashing to finish.
+
+This erases the whole flash, including anything already on the board.
+
+## Flash from the command line
 
 Use the board's USB-to-UART port:
 

@@ -1,0 +1,15 @@
+# ESP Launchpad (minimal) config: one-click install from the browser.
+# https://espressif.github.io/esp-launchpad/minimal-launchpad/?flashConfigURL=https://raw.githubusercontent.com/tyeth/glow-reef/main/launchpad.toml
+esp_toml_version = 1.0
+supported_apps = ["glow-reef"]
+multipart = true
+chip = "esp32s31"
+
+# Enables the console input box, so the serial keys work after flashing.
+[[portConnectionOptions]]
+console_baudrate = 115200
+
+[glow-reef]
+readme.text = "https://raw.githubusercontent.com/tyeth/glow-reef/main/README.md"
+image.esp32s31.parts = ["https://raw.githubusercontent.com/tyeth/glow-reef/main/firmware/glow-reef-merged.bin"]
+image.esp32s31.addresses = ["0x0"]
