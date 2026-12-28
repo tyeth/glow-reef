@@ -6,6 +6,7 @@ typedef enum { BTN_NONE = -1, BTN_SET, BTN_PLAY, BTN_VOL_DOWN, BTN_VOL_UP } butt
 bool board_display_init(void);
 uint16_t *board_back_buffer(void);
 void board_show(void);                  // swap buffers, wait until the old one is free
+void board_display_watch(void);         // call often: restarts the LCD feed if the picture has slipped
 bool board_input_init(void);            // touch and buttons
 bool board_touch(int *x, int *y);
 button_id_t board_button(void);

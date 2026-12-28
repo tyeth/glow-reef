@@ -72,6 +72,7 @@ void app_main(void) {
     for (;;) {
         uint32_t t = ms(); int x = 0, y = 0;
         bool down = board_touch(&x, &y);
+        if (screen) board_display_watch();
         ui_touch(down, x, y, t);
         poll_buttons(t);
         poll_serial();

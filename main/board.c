@@ -10,6 +10,8 @@
 #include "esp_lcd_panel_rgb.h"
 #include "esp_lcd_touch_gt1151.h"
 #include "esp_log.h"
+#include "esp_timer.h"
+#include <stdlib.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 // Pins, timings and button voltages follow Espressif's esp-bsp for this board (Apache-2.0).
@@ -26,7 +28,18 @@ static adc_oneshot_unit_handle_t adc;
 static adc_cali_handle_t cali;
 static esp_codec_dev_handle_t spk;
 
+// The LCD is fed CHUNK rows at a time from an interrupt. If one is missed the picture stays shifted, and on the
+// S31 the driver does not recover. The last chunk is normally copied a fixed time before vsync, so watch that gap.
+#define CHUNK 20
+#define ROW_US 52
+static volatile int64_t wrap_us;
+static volatile int gap_us, vsyncs;
+static int good_gap;
+static bool on_vsync(esp_lcd_panel_handle_t p, const esp_lcd_rgb_panel_event_data_t *e, void *ctx) {
+    gap_us = esp_timer_get_time() - wrap_us; vsyncs++; return false;
+}
 static bool on_frame(esp_lcd_panel_handle_t p, const esp_lcd_rgb_panel_event_data_t *e, void *ctx) {
+    wrap_us = esp_timer_get_time();
     BaseType_t woke = pdFALSE; xSemaphoreGiveFromISR(frame_done, &woke); return woke;
 }
 bool board_display_init(void) {
@@ -37,17 +50,30 @@ bool board_display_init(void) {
         .timings = {.pclk_hz = 18000000, .h_res = 800, .v_res = 480,
                     .hsync_pulse_width = 40, .hsync_back_porch = 40, .hsync_front_porch = 48,
                     .vsync_pulse_width = 23, .vsync_back_porch = 32, .vsync_front_porch = 13, .flags.pclk_active_neg = true},
-        .num_fbs = 2, .bounce_buffer_size_px = 800 * 10, .flags.fb_in_psram = 1,
+        .num_fbs = 2, .bounce_buffer_size_px = 800 * CHUNK, .flags.fb_in_psram = 1,
     };
     frame_done = xSemaphoreCreateBinary();
     TRY(esp_lcd_new_rgb_panel(&c, &panel));
-    esp_lcd_rgb_panel_event_callbacks_t cb = {.on_frame_buf_complete = on_frame};
+    esp_lcd_rgb_panel_event_callbacks_t cb = {.on_frame_buf_complete = on_frame, .on_vsync = on_vsync};
     TRY(esp_lcd_rgb_panel_register_event_callbacks(panel, &cb, NULL));
     TRY(esp_lcd_panel_reset(panel));
     TRY(esp_lcd_panel_init(panel));
     TRY(esp_lcd_rgb_panel_get_frame_buffer(panel, 2, (void **)&fbs[0], (void **)&fbs[1]));
     TRY(esp_lcd_panel_disp_on_off(panel, true));
+    vTaskDelay(pdMS_TO_TICKS(120)); // nothing else is running yet, so this gap is a healthy one
+    good_gap = gap_us;
+    ESP_LOGI(TAG, "display ready, gap %d us", good_gap);
     return true;
+}
+void board_display_watch(void) {
+    static int seen, bad;
+    if (seen == vsyncs) return;
+    seen = vsyncs;
+    if (abs(gap_us - good_gap) < CHUNK * ROW_US / 2) { if (bad > 0) bad = 0; else if (bad < 0) bad++; return; }
+    if (++bad < 3) return;
+    ESP_LOGW(TAG, "display slipped (gap %d us, expected %d), restarting it", gap_us, good_gap);
+    esp_lcd_panel_init(panel); // restarts the feed from the top row
+    bad = -30; // about a second before it may restart again
 }
 uint16_t *board_back_buffer(void) { return fbs[back]; }
 void board_show(void) {
