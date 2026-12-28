@@ -61,12 +61,27 @@ static void deal(game_t *g) {
         if (any_move(g)) return;
     }
 }
+// Start with some blocks down, about a fifth of the reef and no finished lines.
+static void scatter(game_t *g) {
+    bool r[N], c[N];
+    for (int t = 0, laid = 0; t < 200 && laid < 20; t++) {
+        int s = pick(g), x = rnd(g) % N, y = rnd(g) % N; const shape_t *p = &SHAPES[s];
+        if (p->n > 5 || !game_fits(g, s, x, y) || game_preview(g, s, x, y, r, c)) continue;
+        for (int i = 0; i < p->n; i++) g->cell[y + p->c[i][1]][x + p->c[i][0]] = p->colour;
+        laid += p->n;
+    }
+}
+static bool all_fit(const game_t *g) {
+    for (int i = 0; i < TRAY; i++) if (!game_spots(g, g->tray[i])) return false;
+    return true;
+}
 void game_new(game_t *g, uint32_t seed) {
     uint32_t best = g->best;
     memset(g, 0, sizeof *g);
     g->best = best; g->rng = seed ? seed : 1;
     for (int i = 0; i < 8; i++) rnd(g);
-    deal(g);
+    scatter(g);
+    for (int t = 0; t < 50; t++) { deal(g); if (all_fit(g)) break; }
 }
 int game_preview(const game_t *g, int s, int x, int y, bool row[N], bool col[N]) {
     uint8_t c[N][N]; int n = 0;

@@ -13,6 +13,53 @@ static void shot(const char *n) {
     fclose(f);
 }
 static int shape(const char *n) { for (int i = 0; i < SHAPE_COUNT; i++) if (!strcmp(SHAPES[i].name, n)) return i; abort(); }
+static void lift(uint32_t *t) { ui_touch(false, 0, 0, *t += 10); ui_touch(false, 0, 0, *t += 40); }
+static int left(void) { int n = 0; for (int i = 0; i < TRAY; i++) n += ui_game()->tray[i] >= 0; return n; }
+static void clear_with(const char *a, const char *b, const char *c) {
+    game_t *g = ui_game(); memset(g->cell, 0, sizeof g->cell); g->tray[0] = shape(a); g->tray[1] = shape(b); g->tray[2] = shape(c);
+}
+// Every reported touch fault: false releases, a held finger, a quick re-touch, a button press mid-drag.
+static void touch_faults(uint32_t *t) {
+    game_t *g = ui_game(), was;
+    clear_with("small square", "small square", "small square");
+    ui_touch(true, 630, 190, *t += 500);
+    for (int i = 1; i <= 100; i++) { // drag, then hold still, with one-poll dropouts all the way
+        int k = i < 30 ? i : 30; ui_touch(true, 630 - k * 14, 190 + k * 3, *t += 8); ui_tick(*t);
+        ui_touch(false, 0, 0, *t += 8); ui_tick(*t);
+    }
+    assert(left() == 3 && game_empty(g) == 100); // still carried
+    lift(t); assert(left() == 2 && game_empty(g) == 96); was = *g;
+    // Same finger bouncing straight back, resting on the reef, sliding over the rack: nothing may move.
+    ui_touch(true, 210, 280, *t += 20);
+    for (int i = 0; i < 60; i++) { ui_touch(true, 210 + i * 8, 280, *t += 16); ui_tick(*t); }
+    lift(t); assert(!memcmp(&was, g, sizeof was));
+    // Dragging from the reef never lifts a placed piece.
+    ui_touch(true, 210, 240, *t += 400); for (int i = 0; i < 20; i++) ui_touch(true, 210, 240 + i * 8, *t += 16);
+    lift(t); assert(!memcmp(&was, g, sizeof was));
+    // A fresh touch a moment later works at once.
+    ui_touch(true, 630, 300, *t += 150); ui_touch(true, 100, 100, *t += 100); lift(t); assert(left() == 1);
+    // Placing with a button mid-drag ends that drag.
+    clear_with("small square", "small square", "small square");
+    ui_touch(true, 630, 190, *t += 500); ui_touch(true, 200, 280, *t += 50); ui_key(KEY_PLACE); assert(left() == 2); was = *g;
+    ui_touch(true, 300, 200, *t += 50); lift(t); assert(!memcmp(&was, g, sizeof was));
+    // A piece that fits nowhere is not picked up.
+    clear_with("big square", "small square", "small square");
+    for (int y = 0; y < N; y += 1) for (int x = 0; x < N; x++) if (y % 3 == 2 && x % 3 == 2) g->cell[y][x] = 3;
+    g->cell[9][9] = 3; for (int i = 0; i < N; i++) if (i != 4) g->cell[i][4] = 3;
+    g->cell[0][0] = g->cell[3][0] = g->cell[6][0] = g->cell[0][7] = g->cell[3][7] = g->cell[6][7] = g->cell[7][8] = 5;
+    g->cell[1][6] = g->cell[4][6] = 5; g->cell[4][5] = 5; g->cell[7][6] = g->cell[1][1] = g->cell[4][1] = g->cell[7][1] = 5;
+    assert(!game_spots(g, g->tray[0]) && game_spots(g, g->tray[1])); was = *g;
+    ui_key(KEY_STATUS); ui_tick(*t += 10); shot("5_dim");
+    ui_touch(true, 630, 190, *t += 500); ui_touch(true, 200, 280, *t += 50); lift(t); assert(!memcmp(&was, g, sizeof was));
+}
+static void starts(void) {
+    for (int k = 1; k < 3000; k++) {
+        game_t g = {0}; game_new(&g, k * 7919); int laid = 100 - game_empty(&g);
+        assert(laid >= 15 && laid <= 25 && !g.over && !g.score);
+        for (int i = 0; i < TRAY; i++) assert(game_spots(&g, g.tray[i]));
+        for (int a = 0; a < N; a++) { int r = 0, c = 0; for (int b = 0; b < N; b++) { r += !!g.cell[a][b]; c += !!g.cell[b][a]; } assert(r < N && c < N); }
+    }
+}
 static void rules(void) {
     game_t g = {0}; game_new(&g, 5);
     memset(g.cell, 0, sizeof g.cell);
@@ -56,39 +103,41 @@ static void soak(int smart, int games) {
     printf("%s player: %d games, mean %ld moves (shortest %d), mean score %.0f\n", smart ? "careful" : "random ", games, moves / games, least, pts / games);
 }
 int main(void) {
-    rules(); soak(0, 2000); soak(1, 60);
+    rules(); starts(); soak(0, 2000); soak(1, 60);
     FILE *f = fopen("main/voice.bin", "rb"); static uint8_t v[4 << 20]; assert(fread(v, 1, sizeof v, f)); fclose(f);
     audio_init(v); freopen("out/console.txt", "w", stdout);
     ui_save_t sv = {6, 1, 300}; ui_init(bg, 42, sv); game_t *g = ui_game();
     uint32_t t = 1000; ui_tick(t); shot("1_start");
     // Set up a nearly full row and column, then drag a piece from the rack to complete both.
+    memset(g->cell, 0, sizeof g->cell);
     for (int i = 0; i < N; i++) { if (i != 6) g->cell[7][i] = 1 + i % 7; if (i != 7 && i != 6) g->cell[i][6] = 1 + (i * 3) % 7; }
     g->cell[2][1] = 3; g->cell[2][2] = 6; g->cell[9][0] = 7; g->score = 214;
     g->tray[0] = shape("tee pointing down"); g->tray[1] = shape("pair down"); g->tray[2] = shape("big corner, gap top left");
     ui_touch(true, 630, 300, t += 10); assert(ui_tick(t));
-    int X = 24 + 6 * 44 + 22, Y = 20 + 7 * 44 + 56;
+    int X = 24 + 6 * 44 + 22, Y = 20 + 8 * 44 + 16;
     for (int i = 1; i <= 20; i++) { ui_touch(true, 630 + (X - 630) * i / 20, 300 + (Y - 300) * i / 20, t += 16); ui_tick(t); }
-    shot("2_drag"); ui_touch(false, 0, 0, t += 16);
+    shot("2_drag"); lift(&t);
     assert(g->score == 214 + 2 + 19 * 6 && g->tray[1] == -1 && !g->cell[7][0] && g->cell[2][1] == 3);
     ui_tick(t += 150); shot("3_clear");
     // Bottom-right corner must be reachable by dragging, despite the lift.
-    g->tray[0] = shape("pair across"); ui_touch(true, 600, 190, t += 900); ui_touch(true, 420, 479, t += 20); ui_touch(false, 0, 0, t += 20);
+    g->tray[0] = shape("pair across"); ui_touch(true, 600, 190, t += 900); ui_touch(true, 420, 479, t += 20); lift(&t);
     assert(g->cell[9][9]);
     // Buttons only: step through spots, place, next piece, bad drop leaves the board alone.
     int e = game_empty(g); ui_key(KEY_NEXT); ui_key(KEY_NEXT); ui_key(KEY_PREV); ui_key(KEY_PLACE); assert(game_empty(g) < e);
     assert(!g->over); ui_key(KEY_STATUS); ui_key(KEY_PIECE); ui_key(KEY_BOARD); e = game_empty(g); ui_key(KEY_PLACE); assert(game_empty(g) == e);
     // Tap twice to place.
     memset(g->cell, 0, 100); g->tray[0] = g->tray[1] = g->tray[2] = shape("small square");
-    for (int i = 0; i < 2; i++) { ui_touch(true, 24 + 5 * 44 + 20, 20 + 5 * 44 + 20, t += 400); ui_touch(false, 0, 0, t += 60); }
+    for (int i = 0; i < 2; i++) { ui_touch(true, 24 + 5 * 44 + 20, 20 + 5 * 44 + 20, t += 400); lift(&t); }
     assert(game_empty(g) == 96 && g->cell[5][5]);
+    touch_faults(&t); memset(g->cell, 0, 100);
     // A whole game by dragging, from an empty tray to no room left.
     ui_key(KEY_NEW); int moves = 0;
     while (!g->over) {
         int k, x, y; assert(pick_move(g, 1, &k, &x, &y)); const shape_t *p = &SHAPES[g->tray[k]]; int before = g->score;
         ui_touch(true, 630, 140 + k * 112 + 50, t += 500);
-        ui_touch(true, 24 + x * 44 + p->w * 22, 20 + y * 44 + p->h * 22 + 56, t += 200); ui_tick(t);
+        ui_touch(true, 24 + x * 44 + p->w * 22, 20 + y * 44 + p->h * 44 + 16, t += 200); ui_tick(t);
         if (moves == 45) shot("2b_midgame");
-        ui_touch(false, 0, 0, t += 20); assert((int)g->score > before); moves++;
+        lift(&t); assert((int)g->score > before); moves++;
     }
     ui_tick(t += 1000); fprintf(stderr, "dragged a full game: %d moves, score %u\n", moves, (unsigned)g->score);
     shot("4_over"); assert(ui_take_save(&sv) && sv.best == g->best && sv.best > 300);

@@ -24,6 +24,7 @@ static const char *TAG = "gt1151";
 #define PRODUCT_ID_REG     (0x8140)
 
 #define MAX_TOUCH_NUM      (10)
+#define BUFFER_READY       (0x80)
 /* Buffer Length = StatusReg(1) + TouchData(8 * TouchNum) + KeyValue(1) + Checksum(1) */
 #define DATA_BUFF_LEN(touch_num)    (1 + 8 * (touch_num) + 2)
 #define IS_NUM_OR_CHAR(x)           (((x) >= 'A' && (x) <= 'Z') || ((x) >= '0' && (x) <= '9'))
@@ -124,6 +125,11 @@ static esp_err_t esp_lcd_touch_gt1151_read_data(esp_lcd_touch_handle_t tp)
     uint8_t touch_cnt;
     ESP_RETURN_ON_ERROR(touch_gt1151_i2c_read_bytes(tp, READ_XY_REG, &touch_cnt, sizeof(touch_cnt)), TAG,
                         "I2C read failed!");
+    /* Glow Reef change: without the ready flag there is no new report. That is not a release,
+     * so tell the caller to keep its last state, and leave the register alone. */
+    if (!(touch_cnt & BUFFER_READY)) {
+        return ESP_ERR_NOT_FINISHED;
+    }
     touch_cnt &= 0x0f;
     /* Any touch data? */
     if (touch_cnt > MAX_TOUCH_NUM || touch_cnt == 0) {

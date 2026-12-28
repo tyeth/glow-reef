@@ -89,12 +89,18 @@ bool board_input_init(void) {
     return t || b;
 }
 bool board_touch(int *x, int *y) {
-    static bool down; static int lx, ly;
+    static bool down, wait_clear; static int lx, ly, id;
     if (!tp) return false;
-    if (esp_lcd_touch_read_data(tp) == ESP_OK) {
-        esp_lcd_touch_point_data_t d[1]; uint8_t n = 0;
-        down = esp_lcd_touch_get_data(tp, d, &n, 1) == ESP_OK && n > 0;
-        if (down) { lx = d[0].x; ly = d[0].y; }
+    if (esp_lcd_touch_read_data(tp) == ESP_OK) { // anything else means no new report: keep the last state
+        esp_lcd_touch_point_data_t d[CONFIG_ESP_LCD_TOUCH_MAX_POINTS]; uint8_t n = 0;
+        if (esp_lcd_touch_get_data(tp, d, &n, CONFIG_ESP_LCD_TOUCH_MAX_POINTS) != ESP_OK) n = 0;
+        if (!n) down = wait_clear = false;
+        else if (!wait_clear) { // follow the first finger only, a second one must not move the piece
+            int k = 0;
+            if (down) while (k < n && d[k].track_id != id) k++;
+            if (k < n) { down = true; id = d[k].track_id; lx = d[k].x; ly = d[k].y; }
+            else { down = false; wait_clear = true; }
+        }
     }
     *x = lx; *y = ly;
     return down;

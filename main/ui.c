@@ -14,7 +14,10 @@
 #define SLOT_Y(i) (140 + (i) * 112)
 #define SLOT_H 104
 #define SMALL 20
-#define LIFT 56
+#define GAP 16        // the carried piece's lower edge sits this far above the finger
+#define LIFT_MS 30    // contact must be gone this long to count as lifted
+#define REST_MS 120   // a touch this soon after a placement is the same finger, ignored until it lifts
+#define DIM 60        // pieces that fit nowhere
 #define FADE 460
 #define RGB(r, g, b) ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
 #define INK RGB(214, 246, 232)
@@ -31,6 +34,7 @@ static bool drag, touching, on_board, dirty = true, save_due, had_best;
 static int tx, ty, sx, sy; static uint32_t t0, now, spot_ms, fade_ms, note_ms;
 static bool spot_spoken = true, fading;
 static int hx = -1, hy = -1;
+static bool lifting, resting, guard; static uint32_t up_ms, guard_ms;
 static move_t last;
 static ui_save_t set;
 
@@ -100,6 +104,7 @@ static void sprite(uint16_t *fb, const px_t *s, int n, int x, int y, unsigned al
 }
 static void rrect(uint16_t *fb, int x, int y, int w, int h, float r, uint16_t c, unsigned alpha) {
     for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) {
+        if ((i >= r && i < w - r) || (j >= r && j < h - r)) { dab(fb, x + i, y + j, c, alpha); continue; } // only corners need maths
         float dx = fmaxf(fmaxf(r - i - .5f, i + .5f - (w - r)), 0), dy = fmaxf(fmaxf(r - j - .5f, j + .5f - (h - r)), 0);
         float e = (dx > 0 && dy > 0) ? r - len2(dx, dy) + .5f : 1;
         dab(fb, x + i, y + j, c, (unsigned)(fminf(fmaxf(e, 0), 1) * alpha));
@@ -182,6 +187,10 @@ static void choose(int i, bool speak) {
 static void next_piece(bool speak) {
     for (int k = 1; k <= TRAY; k++) { int i = (sel + k) % TRAY; if (g.tray[i] >= 0) { choose(i, speak); return; } }
 }
+static void next_placeable(void) { // prefer a piece that can go somewhere
+    for (int k = 1; k <= TRAY; k++) { int i = (sel + k) % TRAY; if (g.tray[i] >= 0 && game_spots(&g, g.tray[i])) { choose(i, false); return; } }
+    next_piece(false);
+}
 static void new_game(void) {
     game_new(&g, g.rng ^ (now * 2654435761u)); had_best = g.best > 0; fading = false; sel = 0;
     audio_hush(); audio_say(VO_NEWGAME); choose(0, false); say_piece();
@@ -203,7 +212,7 @@ static void place(void) {
     uint32_t old = set.best; int x = cx, y = cy;
     move_t m = game_place(&g, sel, cx, cy);
     if (!m.ok) { cannot(); return; }
-    last = m; fading = m.rows + m.cols > 0; fade_ms = now; cx = cy = -1; dirty = true;
+    guard = true; guard_ms = now; last = m; fading = m.rows + m.cols > 0; fade_ms = now; cx = cy = -1; dirty = true;
     audio_hush();
     audio_note(262, (x - 4.5f) / 4.5f, 140, .9f, 0);
     int n = m.rows + m.cols;
@@ -224,7 +233,7 @@ static void place(void) {
         return;
     }
     if (m.refilled) { audio_say(VO_NEWTRAY); sel = TRAY - 1; }
-    next_piece(false); say_piece();
+    next_placeable(); say_piece();
 }
 static void step(int d) {
     int s = g.tray[sel], i = cx < 0 ? (d > 0 ? -1 : 0) : cy * N + cx;
@@ -249,9 +258,10 @@ void ui_key(ui_key_t k) {
         audio_say(set.voice ? VO_VON : VO_VOFF); audio_set_voice(set.voice); return;
     case KEY_STATUS: status(); return;
     case KEY_BOARD: print_board(); return;
-    case KEY_NEW: new_game(); return;
+    case KEY_NEW: if (touching) { touching = drag = lifting = false; resting = true; hx = hy = -1; } new_game(); return;
     default: break;
     }
+    if (touching) { touching = drag = lifting = false; resting = true; hx = hy = -1; } // a button takes over from the finger
     if (g.over) { if (k == KEY_PLACE) new_game(); else status(); return; }
     if (k == KEY_PIECE) next_piece(true);
     else if (k == KEY_PLACE) place();
@@ -259,9 +269,9 @@ void ui_key(ui_key_t k) {
 }
 
 // ---------- touch ----------
-static void drag_origin(int *x, int *y) { // top-left pixel of the carried piece, held above the finger
+static void drag_origin(int *x, int *y) { // top-left pixel of the carried piece, resting just above the finger
     const shape_t *p = &SHAPES[g.tray[sel]];
-    *x = tx - p->w * CELL / 2; *y = ty - LIFT - p->h * CELL / 2;
+    *x = tx - p->w * CELL / 2; *y = ty - GAP - p->h * CELL;
 }
 static void drag_aim(void) { // nearest fitting spot within about 0.8 of a cell
     int ox, oy, bx = -1, by = -1; float best = CELL * .8f;
@@ -290,12 +300,16 @@ static void tap_cell(int x, int y) { // first tap aims, a second tap on the outl
 void ui_touch(bool down, int x, int y, uint32_t ms) {
     now = ms;
     if (down) {
+        lifting = false;
+        if (!touching && guard && ms - guard_ms < REST_MS) resting = true;
+        guard = false;
+        if (resting) return;
         bool moved = x != tx || y != ty; tx = x; ty = y;
         bool board = x >= BX && x < BX + N * CELL && y >= BY && y < BY + N * CELL;
         if (!touching) {
             touching = true; sx = x; sy = y; t0 = ms; on_board = board; hx = hy = -1; drag = false;
             if (!g.over && x >= PX) for (int i = 0; i < TRAY; i++)
-                if (y >= SLOT_Y(i) && y < SLOT_Y(i) + SLOT_H && g.tray[i] >= 0) { choose(i, true); on_board = false; drag = true; }
+                if (y >= SLOT_Y(i) && y < SLOT_Y(i) + SLOT_H && g.tray[i] >= 0) { choose(i, true); on_board = false; drag = game_spots(&g, g.tray[i]) > 0; }
         }
         if (g.over) return;
         if (drag) { if (moved) { dirty = true; if (len2(x - sx, y - sy) > 10) drag_aim(); } }
@@ -306,8 +320,12 @@ void ui_touch(bool down, int x, int y, uint32_t ms) {
                 tone(nx, ny, .5f); if (g.cell[ny][nx]) audio_note(147, (nx - 4.5f) / 4.5f, 70, .6f, 0);
             }
         }
-    } else if (touching) {
-        bool tap = ms - t0 < 350 && len2(tx - sx, ty - sy) < 14, was = drag;
+    } else if (touching || resting) {
+        if (!lifting) { lifting = true; up_ms = ms; return; }
+        if (ms - up_ms < LIFT_MS) return;
+        lifting = false;
+        if (resting) { resting = false; return; }
+        bool tap = up_ms - t0 < 350 && len2(tx - sx, ty - sy) < 14, was = drag;
         touching = false; drag = false; dirty = true;
         if (g.over) { if (tap && ms - fade_ms > 900) new_game(); return; }
         if (was) { if (cx >= 0) place(); else if (len2(tx - sx, ty - sy) > 60) cannot(); }
@@ -351,10 +369,10 @@ void ui_draw(uint16_t *fb) {
     for (int i = 0; i < TRAY; i++) {
         if (g.tray[i] < 0) continue;
         const shape_t *p = &SHAPES[g.tray[i]];
-        if (i == sel && !g.over) { rrect(fb, PX, SLOT_Y(i), PW, SLOT_H, 26, CORAL, 255); rrect(fb, PX + 3, SLOT_Y(i) + 3, PW - 6, SLOT_H - 6, 23, RGB(8, 50, 56), 255); }
-        if (drag && i == sel) continue;
         bool fits = game_spots(&g, g.tray[i]) > 0;
-        for (int k = 0; k < p->n; k++) sprite(fb, little[p->colour], SMALL, PX + (PW - p->w * SMALL) / 2 + p->c[k][0] * SMALL, SLOT_Y(i) + (SLOT_H - p->h * SMALL) / 2 + p->c[k][1] * SMALL, fits ? 255 : 90);
+        if (i == sel && fits && !g.over) { rrect(fb, PX, SLOT_Y(i), PW, SLOT_H, 26, CORAL, 255); rrect(fb, PX + 3, SLOT_Y(i) + 3, PW - 6, SLOT_H - 6, 23, RGB(8, 50, 56), 255); }
+        if (drag && i == sel) continue;
+        for (int k = 0; k < p->n; k++) sprite(fb, little[p->colour], SMALL, PX + (PW - p->w * SMALL) / 2 + p->c[k][0] * SMALL, SLOT_Y(i) + (SLOT_H - p->h * SMALL) / 2 + p->c[k][1] * SMALL, fits ? 255 : DIM);
     }
     if (drag) {
         int ox, oy; drag_origin(&ox, &oy); const shape_t *p = &SHAPES[g.tray[sel]];

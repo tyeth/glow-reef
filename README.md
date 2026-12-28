@@ -1,7 +1,7 @@
 # Glow Reef
 
 An original block-placing game for the ESP32-S31-Korvo-1 (V1.1) with its 4.3" 800x480 LCD subboard.
-Pieces are two to nine blocks. Place three at a time on a 10x10 reef. Full rows and columns clear. The game ends when no piece fits.
+Pieces are two to nine blocks. Place three at a time on a 10x10 reef that starts with a few blocks already down. Full rows and columns clear. The game ends when no piece fits.
 
 ![Mid-game: glowing sea shapes on a dark 10 by 10 board, with the score and three waiting pieces on the right](https://raw.githubusercontent.com/tyeth/glow-reef/main/docs/screenshot.png)
 
@@ -33,7 +33,7 @@ Needs ESP-IDF v6.1.1. All drivers are in `components/`, so nothing is downloaded
 
 ## Controls
 
-Touch: drag a piece from the right onto the reef. It floats above your finger and snaps to the nearest fit.
+Touch: drag a piece from the right onto the reef. It rides just above your finger and snaps to the nearest fit. Pieces that fit nowhere are dim and stay put.
 Or tap a piece, tap the reef to aim, and tap the outline to place. Sliding a finger over the reef reads out each square.
 
 | Button | Tap | Hold |

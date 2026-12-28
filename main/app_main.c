@@ -68,14 +68,24 @@ void app_main(void) {
     if (!screen) ESP_LOGW(TAG, "screen not found, buttons and voice still work");
     printf("Glow Reef ready. Press ? for keys.\n");
 
+    int frames = 0; int64_t draw_us = 0; bool was_down = false;
     for (;;) {
         uint32_t t = ms(); int x = 0, y = 0;
         bool down = board_touch(&x, &y);
         ui_touch(down, x, y, t);
         poll_buttons(t);
         poll_serial();
-        if (ui_tick(t) && screen) { ui_draw(board_back_buffer()); board_show(); }
+        bool drew = ui_tick(t) && screen;
+        if (drew) {
+            int64_t a = esp_timer_get_time();
+            ui_draw(board_back_buffer());
+            draw_us += esp_timer_get_time() - a; frames++;
+            board_show();
+        }
+        if (!down && was_down && frames > 5) printf("Drawing: %d frames, %d us each\n", frames, (int)(draw_us / frames));
+        if (!down) { frames = 0; draw_us = 0; }
+        was_down = down;
         if (ui_take_save(&save) && nvs) { nvs_set_blob(nvs, "save", &save, sizeof save); nvs_commit(nvs); }
-        vTaskDelay(pdMS_TO_TICKS(8));
+        vTaskDelay(pdMS_TO_TICKS(drew ? 1 : 8)); // board_show already waited for the screen
     }
 }
