@@ -8,9 +8,11 @@ P+=[("N%d"%i,str(i)) for i in range(20)]+[("T%d"%i,str(i*10)) for i in range(2,1
 P+=[("HUNDRED","hundred"),("THOUSAND","thousand"),("AND","and"),("ROW","row"),("COLUMN","column"),
 ("PIECE1","first piece"),("PIECE2","second piece"),("PIECE3","third piece"),("FITS","fits in"),("PLACE","place"),("PLACES","places"),
 ("NOFIT","does not fit anywhere"),("CANT","it does not fit there"),("CLEARS","clears"),("CLEARED","cleared"),("LINE","line"),("LINES","lines"),
-("SCORE","score"),("BEST","best"),("NEWTRAY","three new pieces"),("NEWGAME","new game"),("OVER","No room left. Game over."),
-("AGAIN","Press play, or tap the reef, for a new game."),("EMPTY","empty"),("TAKEN","taken"),("VOLUME","volume"),
-("VON","voice on"),("VOFF","voice off"),("NEWBEST","new best score"),("TITLE","Glow Reef")]
+("SCORE","score"),("BEST","best"),("NEWGAME","new game"),("OVER","No room left. Game over."),
+("AGAIN","Choose classic or arcade for a new game."),("EMPTY","empty"),("TAKEN","taken"),("VOLUME","volume"),
+("VON","voice on"),("VOFF","voice off"),("NEWBEST","new best score"),("TITLE","Glow Reef"),
+("CHOOSE","choose a game"),("CLASSIC","classic"),("ARCADE","arcade"),("PAUSED","paused"),("KEEP","keep playing"),("WITH","with"),("CHAIN","chain")]
+P+=[("POW%d"%i,n) for i,n in enumerate(re.findall(r'"([^"]*)"',re.search(r"POW_NAMES\[POW_COUNT\] = \{(.*?)\}",open(root+"/game.c").read()).group(1))) if n]
 L=C.CDLL(E.get_library_path()); buf=[]
 CB=C.CFUNCTYPE(C.c_int,C.POINTER(C.c_short),C.c_int,C.c_void_p)
 def cb(w,n,e):

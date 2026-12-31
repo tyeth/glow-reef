@@ -46,8 +46,9 @@ static void poll_serial(void) {
         case 'v': ui_key(KEY_VOICE); break;
         case '-': ui_key(KEY_VOL_DOWN); break;
         case '+': case '=': ui_key(KEY_VOL_UP); break;
+        case 'm': ui_key(KEY_MENU); break;
         case 'N': ui_key(KEY_NEW); break;
-        case '?': printf("a/d previous/next place, space place, p next piece, s status, b board, v voice, -/+ volume, N new game\n"); break;
+        case '?': printf("a/d previous/next place, space place, p next piece, s status, b board, v voice, -/+ volume, N new game, m menu\n"); break;
     }
 }
 void app_main(void) {

@@ -2,7 +2,7 @@
 #include "voice_ids.h"
 #include <math.h>
 #include <stdatomic.h>
-#define NV 12
+#define NV 32
 #define RING 128
 enum { C_NOTE, C_SAY, C_HUSH };
 typedef struct { int type, id, len, delay; float hz, l, r; } cmd_t;
